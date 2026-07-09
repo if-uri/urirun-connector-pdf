@@ -1,7 +1,120 @@
 name: ci
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
 jobs:
-  ci:
-    uses: if-uri/urirun/.github/workflows/connector-ci.yml@main
-    with:
-      lang: python
+  connector-ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout urirun-connector-pdf
+        uses: actions/checkout@v4
+        with:
+          path: urirun-connector-pdf
+
+      - name: Checkout urirun
+        uses: actions/checkout@v4
+        with:
+          repository: if-uri/urirun
+          path: _deps/urirun
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install urirun and current connector from source
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "./_deps/urirun/adapters/python"
+          python -m pip install -e "./urirun-connector-pdf[basic]"
+
+      - name: Verify connector import and bindings
+        working-directory: urirun-connector-pdf
+        run: |
+          python - <<'PY'
+          import json
+
+          from urirun_connector_pdf.core import urirun_bindings
+
+          bindings = urirun_bindings()
+          assert "pdf://pdf/query/info" in bindings["bindings"]
+
+          text = json.dumps(bindings)
+          forbidden = [
+              "kvm://",
+              "fs://",
+              "browser://",
+              "http-check://",
+              "router://",
+              "mqtt://",
+              "github://",
+          ]
+          for marker in forbidden:
+              assert marker not in text, f"Unexpected non-PDF connector route found: {marker}"
+
+          print("PDF connector import and bindings are isolated")
+          PY
+
+      - name: Build isolated PDF registry and run safe info route
+        run: |
+          mkdir -p .urirun
+          export PDF_SMOKE_PATH="$RUNNER_TEMP/pdf-smoke/sample.pdf"
+
+          python - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "urirun-connector-pdf/scripts")
+          from ci_urirun_llm_smoke import ensure_sample_pdf
+
+          sample = ensure_sample_pdf(os.environ["PDF_SMOKE_PATH"])
+          assert sample.is_file(), sample
+          print("Wrote PDF smoke file:", sample)
+          PY
+
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from urirun_connector_pdf.core import urirun_bindings
+
+          bindings = urirun_bindings()
+          text = json.dumps(bindings)
+          assert "pdf://pdf/query/info" in text, "PDF info route missing"
+          Path(".urirun/pdf.bindings.v2.json").write_text(
+              json.dumps(bindings, indent=2, sort_keys=True),
+              encoding="utf-8",
+          )
+          PY
+
+          urirun compile .urirun/pdf.bindings.v2.json --out .urirun/pdf.registry.json
+
+          urirun run \
+            'pdf://pdf/query/info' \
+            .urirun/pdf.registry.json \
+            --execute \
+            --allow 'pdf://**' \
+            --payload "{\"pdf_path\":\"$PDF_SMOKE_PATH\"}" \
+            | tee run-response.json
+
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          response = json.loads(Path("run-response.json").read_text(encoding="utf-8"))
+          result = response.get("result")
+          value = result.get("value", result) if isinstance(result, dict) else result
+          assert response.get("ok") is True, response
+          assert isinstance(value, dict), response
+          assert value.get("ok") is True, response
+          assert value.get("connector") == "pdf", response
+          assert value.get("pages", 0) >= 1, response
+          print("PDF info route through urirun run OK")
+          PY

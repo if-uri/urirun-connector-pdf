@@ -11,8 +11,10 @@ from typing import Any
 
 import urirun
 
+from . import _urirun_compat
+
 CONNECTOR_ID = "pdf"
-conn = urirun.connector(CONNECTOR_ID, scheme="pdf")
+conn = _urirun_compat.connector(CONNECTOR_ID, scheme="pdf")
 
 
 def _ok(**kw: Any) -> dict[str, Any]:
@@ -59,7 +61,7 @@ def _write_pdf_from_html(html: str, out_path: str, title: str = '') -> dict[str,
     return {"engine": "reportlab", "size": os.path.getsize(out_path)}
 
 
-@conn.handler("markdown/command/render", isolated=True,
+@conn.handler("pdf://markdown/command/render", isolated=True,
               meta={"label": "Render markdown text/file to a PDF file (weasyprint, reportlab fallback)"})
 def markdown_command_render(markdown: str = '', md_path: str = '', out_path: str = '', title: str = '') -> dict[str, Any]:
     """Render markdown -> HTML -> PDF. Source from ``markdown`` string or ``md_path`` file."""
@@ -93,7 +95,7 @@ def markdown_command_render(markdown: str = '', md_path: str = '', out_path: str
         return _fail(str(exc), "pdf-md-render")
 
 
-@conn.handler("html/command/render", isolated=True,
+@conn.handler("pdf://html/command/render", isolated=True,
               meta={"label": "Render HTML string/file to a PDF file (weasyprint, reportlab fallback)"})
 def html_command_render(html: str = '', html_path: str = '', out_path: str = '') -> dict[str, Any]:
     """Render an HTML string or file to PDF."""
@@ -118,7 +120,7 @@ def html_command_render(html: str = '', html_path: str = '', out_path: str = '')
         return _fail(str(exc), "pdf-html-render")
 
 
-@conn.handler("pdf/query/info", isolated=False,
+@conn.handler("pdf://pdf/query/info", isolated=False,
               meta={"label": "Page count + metadata of an existing PDF — read-only"})
 def pdf_query_info(pdf_path: str = '') -> dict[str, Any]:
     """Read page count and document metadata from an existing PDF. Read-only."""
@@ -152,11 +154,11 @@ def urirun_bindings() -> dict[str, Any]:
 
 
 def connector_manifest() -> dict[str, Any]:
-    return urirun.load_manifest(__package__) or {"id": CONNECTOR_ID}
+    return _urirun_compat.load_manifest(__package__) or {"id": CONNECTOR_ID}
 
 
 def main(argv: list[str] | None = None) -> int:
-    return conn.cli(argv, manifest_prose=urirun.load_manifest(__package__))
+    return conn.cli(argv, manifest_prose=_urirun_compat.load_manifest(__package__))
 
 
 if __name__ == "__main__":
