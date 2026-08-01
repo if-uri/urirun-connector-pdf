@@ -44,9 +44,9 @@
     "pdf"
   ],
   "routes": [
-    "pdf://host/markdown/command/render",
-    "pdf://host/html/command/render",
-    "pdf://host/pdf/query/info"
+    "pdf://html/command/render",
+    "pdf://markdown/command/render",
+    "pdf://pdf/query/info"
   ],
   "examples": [
     {
